@@ -2,10 +2,11 @@ import { convertToModelMessages, createUIMessageStreamResponse, isStepCount, str
 import { LIMITS, isAgentEnabled, isProduction } from './config';
 import type { AgentRuntime } from './runtime';
 import type { FreeBusyReader } from './calendar/types';
-import { SYSTEM_PROMPT } from './prompt';
+import { buildSystemPrompt } from './prompt';
+import { createContentTools, getEnabledContentTools } from './content-tools';
 import { sanitizeUiStream } from './output';
 import { clientKey } from './rate-limit';
-import { createAgentTools } from './tools';
+import { createAgentTools, type AgentToolDeps } from './tools';
 import { parseChatBody } from './validation';
 import { agentLog } from './log';
 import { agentTelemetryOptions, scheduleTelemetryFlush } from './telemetry';
@@ -68,7 +69,7 @@ export async function handleAgentRequest(req: Request, runtime: AgentRuntime): P
     return json(503, { error: 'agent_not_configured' });
   }
 
-  const tools = createAgentTools({
+  const toolDeps: AgentToolDeps = {
     calendar,
     getNotifier: runtime.getNotifier,
     secret: process.env.AGENT_CONFIRM_SECRET,
@@ -77,7 +78,11 @@ export async function handleAgentRequest(req: Request, runtime: AgentRuntime): P
     bookingPerIp: runtime.bookingPerIpLimiter,
     bookingGlobal: runtime.bookingGlobalLimiter,
     now: runtime.now,
-  });
+  };
+  // Booking tools are always on. A content tool is added only when AGENT_TOOLS_ENABLED
+  // names it, and the prompt describes only the tools that are on.
+  const contentTools = getEnabledContentTools();
+  const tools = { ...createAgentTools(toolDeps), ...createContentTools(toolDeps, contentTools) };
 
   // Langfuse tracing: explicitly off unless LANGFUSE_ENABLED is on. The IP is
   // only used here to derive a salted, hashed session id.
@@ -86,7 +91,7 @@ export async function handleAgentRequest(req: Request, runtime: AgentRuntime): P
   const result = streamText({
     ...telemetry,
     model,
-    instructions: SYSTEM_PROMPT,
+    instructions: buildSystemPrompt(contentTools),
     messages: await convertToModelMessages(parsed.messages as UIMessage[]),
     tools,
     stopWhen: [isStepCount(LIMITS.maxSteps), stopAfterSlots],
