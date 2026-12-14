@@ -53,7 +53,8 @@ export default function BudgetClassic() {
 
       const data = await response.json();
 
-      if (response.ok) {
+      // Errors (limits, model failure) also carry a short, honest reply with a booking link.
+      if (response.ok || typeof data.response === 'string') {
         const assistantMessage: ChatMessage = {
           role: 'assistant',
           content: data.response,
