@@ -9,6 +9,7 @@ import { createAgentTools } from './tools';
 import { parseChatBody } from './validation';
 import { agentLog } from './log';
 import { agentTelemetryOptions, scheduleTelemetryFlush } from './telemetry';
+import { stopAfterSlots } from './stop';
 
 function json(status: number, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -88,7 +89,7 @@ export async function handleAgentRequest(req: Request, runtime: AgentRuntime): P
     instructions: SYSTEM_PROMPT,
     messages: await convertToModelMessages(parsed.messages as UIMessage[]),
     tools,
-    stopWhen: isStepCount(LIMITS.maxSteps),
+    stopWhen: [isStepCount(LIMITS.maxSteps), stopAfterSlots],
     maxOutputTokens: LIMITS.maxOutputTokens,
     temperature: 0.3,
     timeout: { totalMs: LIMITS.requestTimeoutMs },
