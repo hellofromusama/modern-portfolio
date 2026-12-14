@@ -19,7 +19,7 @@ export const LIMITS = {
   confirmPerIp: { limit: 30, windowMs: 10 * 60 * 1000 },
   slotMinutes: 30,
   horizonDays: 14,
-  maxSlotsPerDay: 4,
+  maxSlotsPerDay: 8,
   maxSlotsReturned: 40,
 } as const;
 

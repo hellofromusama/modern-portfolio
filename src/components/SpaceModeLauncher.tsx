@@ -36,15 +36,14 @@ export default function SpaceModeLauncher() {
   };
 
   return (
-    // Slot rationale: the fixed Navigation occupies top-0 with an h-16 row, and
-    // VisitorTracker.tsx (classic homepage) already sits at fixed top-20 right-4 z-50
-    // (a ~5s "Welcome back" toast). top-36 (9rem) right-4 is the first clear
-    // right-edge slot below BOTH — same slot on every viewport so mobile users can
-    // always see and tap it (py-2.5 keeps the tap target ~44px tall).
+    // Slot: the shared floating layout rule in globals.css (.float-space) puts this
+    // top right under the fixed nav, with the VisitorTracker toast stacked below it.
+    // Same slot on every viewport so mobile users can always see and tap it
+    // (py-2.5 keeps the tap target ~44px tall).
     <button
       onClick={enter}
       aria-label="Enter Space Mode"
-      className="space-launcher fixed top-36 right-4 z-50 flex items-center gap-2 px-4 py-2.5 rounded-full text-sm backdrop-blur-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-blue)] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+      className="space-launcher float-space flex items-center gap-2 px-4 py-2.5 rounded-full text-sm backdrop-blur-md cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-blue)] focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
       style={{
         background: "var(--bg-elevated)",
         color: "var(--text-secondary)",

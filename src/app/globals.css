@@ -214,3 +214,93 @@ body {
   outline-offset: 2px;
   border-radius: 2px;
 }
+
+/* ============ CHAT WIDGET TOKENS ============ */
+:root {
+  --chat-surface: rgba(20, 20, 28, 0.88);
+  --chat-card: rgba(255, 255, 255, 0.03);
+  --chat-input-bg: rgba(255, 255, 255, 0.06);
+  --chat-bubble-ai: rgba(255, 255, 255, 0.09);
+  --chat-bubble-me: #2563eb; /* 5.2:1 with white text */
+  --chat-bubble-me-text: #ffffff;
+  --chat-chip-hover: rgba(255, 255, 255, 0.07);
+  --chat-accent-soft: rgba(167, 139, 250, 0.16);
+  --chat-grabber: rgba(255, 255, 255, 0.28);
+  --chat-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.6), 0 0 0 0.5px rgba(255, 255, 255, 0.06);
+  --chat-success-bg: rgba(34, 197, 94, 0.1);
+  --chat-success-border: rgba(34, 197, 94, 0.35);
+  --chat-error-bg: rgba(248, 113, 113, 0.12);
+  --chat-error-text: #fca5a5;
+}
+[data-theme="light"] {
+  --chat-surface: rgba(255, 255, 255, 0.9);
+  --chat-card: rgba(15, 23, 42, 0.025);
+  --chat-input-bg: rgba(15, 23, 42, 0.04);
+  --chat-bubble-ai: #eef1f5;
+  --chat-bubble-me: #2563eb;
+  --chat-bubble-me-text: #ffffff;
+  --chat-chip-hover: rgba(15, 23, 42, 0.05);
+  --chat-accent-soft: rgba(124, 58, 237, 0.12);
+  --chat-grabber: rgba(15, 23, 42, 0.2);
+  --chat-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.28), 0 0 0 0.5px rgba(15, 23, 42, 0.08);
+  --chat-success-bg: rgba(22, 163, 74, 0.08);
+  --chat-success-border: rgba(22, 163, 74, 0.35);
+  --chat-error-bg: rgba(220, 38, 38, 0.08);
+  --chat-error-text: #b91c1c;
+}
+
+/* The global :focus-visible rule above squares corners. Chat controls draw their own
+   rounded focus ring, so keep their own radius and drop the square outline. */
+#agent-chat-panel :focus-visible,
+.float-chat:focus-visible {
+  outline: none;
+  border-radius: revert-layer;
+}
+
+/* ============ FLOATING ELEMENTS LAYOUT ============
+   One rule for every fixed widget so none overlap at any viewport.
+   Bottom left: chat launcher, with the visitor counter stacked above it.
+   Bottom right: fund-me heart.
+   Top right, under the nav: Space Mode, then the welcome toast below it.
+   The chat panel and sheet sit above all of them. */
+:root {
+  --float-edge: 1rem;
+  --float-bottom: calc(1rem + env(safe-area-inset-bottom));
+  --float-top: 5rem; /* below the 4rem fixed nav */
+  --z-float: 50;
+}
+.float-chat {
+  position: fixed;
+  left: calc(var(--float-edge) + env(safe-area-inset-left));
+  bottom: var(--float-bottom);
+  z-index: 55;
+}
+.float-chat-panel {
+  left: calc(var(--float-edge) + env(safe-area-inset-left));
+  bottom: var(--float-bottom);
+  height: min(640px, calc(100dvh - var(--float-top) - var(--float-bottom)));
+}
+.float-counter {
+  position: fixed;
+  left: calc(var(--float-edge) + env(safe-area-inset-left));
+  bottom: calc(var(--float-bottom) + 3.75rem);
+  z-index: 40;
+}
+.float-fundme {
+  position: fixed;
+  right: calc(var(--float-edge) + env(safe-area-inset-right));
+  bottom: var(--float-bottom);
+  z-index: var(--z-float);
+}
+.float-space {
+  position: fixed;
+  right: calc(var(--float-edge) + env(safe-area-inset-right));
+  top: var(--float-top);
+  z-index: var(--z-float);
+}
+.float-toast {
+  position: fixed;
+  right: calc(var(--float-edge) + env(safe-area-inset-right));
+  top: calc(var(--float-top) + 3.5rem);
+  z-index: var(--z-float);
+}

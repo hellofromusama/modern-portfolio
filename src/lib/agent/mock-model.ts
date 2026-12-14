@@ -1,4 +1,5 @@
 import { MockLanguageModelV4 } from 'ai/test';
+import { BOOKING_MESSAGE_PATTERN } from './chat-ui';
 
 // Scripted stand-in for Gemini, used only when AGENT_LLM=mock outside production.
 // It lets the whole flow (route, tools, notify, confirm) run with no API key.
@@ -51,8 +52,12 @@ function plan(prompt: PromptMessage[]): Chunk[] {
       | { status?: string; slots?: Array<{ label: string }>; code?: string }
       | undefined;
     if (value?.status === 'ok') {
-      const list = (value.slots ?? []).slice(0, 5).map((s) => s.label).join('; ');
-      return textChunks(`Here are some free slots (Perth time): ${list || 'none in the next 14 days'}.`);
+      // Mirrors the prompt rule: the widget shows the slots as chips, so no list in text.
+      return textChunks(
+        (value.slots ?? []).length > 0
+          ? 'Here are the free times in Perth time. Tap one to request it.'
+          : 'There are no free times in the next 14 days. You can use the contact form at /contact.',
+      );
     }
     if (value?.status === 'pending') {
       return textChunks('Request sent. The call is not booked until the owner confirms by email.');
@@ -67,6 +72,15 @@ function plan(prompt: PromptMessage[]): Chunk[] {
   const text = Array.isArray(userText) ? userText.map((p) => p.text ?? '').join('\n') : String(userText ?? '');
 
   const book = /^BOOK\s+([^|]+)\|([^|]+)\|([^|]+)\|(\S+)\s*$/i.exec(text.trim());
+  const form = BOOKING_MESSAGE_PATTERN.exec(text);
+  if (form) {
+    return toolChunks('request_booking', {
+      visitor_name: form[2].trim(),
+      visitor_email: form[3].trim(),
+      topic: form[4].trim(),
+      slot_start: form[1].trim(),
+    });
+  }
   if (book) {
     return toolChunks('request_booking', {
       visitor_name: book[1].trim(),

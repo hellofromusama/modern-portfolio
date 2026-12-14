@@ -117,7 +117,7 @@ export default function VisitorTracker() {
 
   return (
     <div
-      className={`fixed top-20 right-4 z-50 transition-all duration-500 transform ${
+      className={`float-toast transition-all duration-500 transform ${
         isVisible ? 'translate-x-0 opacity-100' : 'translate-x-full opacity-0'
       }`}
     >
