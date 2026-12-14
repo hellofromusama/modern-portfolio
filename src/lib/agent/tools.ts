@@ -32,7 +32,7 @@ export interface AgentToolDeps {
   tokenTtlMinutes?: number;
 }
 
-async function loadSlots(deps: AgentToolDeps, now: Date) {
+export async function loadSlots(deps: AgentToolDeps, now: Date) {
   const to = new Date(now.getTime() + (LIMITS.horizonDays + 1) * 86_400_000);
   const busy = await deps.calendar.getBusy(now, to);
   return computeFreeSlots({

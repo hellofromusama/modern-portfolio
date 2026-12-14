@@ -17,6 +17,19 @@ import {
   type BookingDetails,
   type UiSlot,
 } from "@/lib/agent/chat-ui";
+import {
+  readArchitecture,
+  readAvailability,
+  readProject,
+  readProjectNames,
+  readResume,
+  readSkillGroups,
+  readTimeline,
+  type UiAvailability,
+  type UiProject,
+  type UiSkillGroup,
+  type UiTimeline,
+} from "@/lib/agent/content-ui";
 
 const MAX_CHARS = 1000;
 const DAYS_SHOWN_FIRST = 3;
@@ -478,6 +491,36 @@ function MessageView({
         if (part.type === "tool-request_booking" && part.state === "output-available" && isPendingBooking(part.output)) {
           return <ConfirmationCard key={key} slot={part.output.slot} />;
         }
+        if (!("state" in part) || part.state !== "output-available") return null;
+        // Content tool cards. Drawn from the tool output only, never from model text.
+        if (part.type === "tool-project_explainer") {
+          const project = readProject(part.output);
+          if (project) return <ProjectCard key={key} project={project} />;
+          const names = readProjectNames(part.output);
+          return names.length > 0 ? <ProjectNamesCard key={key} names={names} /> : null;
+        }
+        if (part.type === "tool-skills_overview") {
+          const groups = readSkillGroups(part.output);
+          return groups.length > 0 ? <SkillsCard key={key} groups={groups} /> : null;
+        }
+        if (part.type === "tool-project_timeline") {
+          const timeline = readTimeline(part.output);
+          return timeline ? <TimelineCard key={key} timeline={timeline} /> : null;
+        }
+        if (part.type === "tool-resume_link") {
+          const resume = readResume(part.output);
+          return resume ? <ResumeCard key={key} path={resume.path} label={resume.label} /> : null;
+        }
+        if (part.type === "tool-next_availability") {
+          const availability = readAvailability(part.output);
+          return availability ? (
+            <AvailabilityCard key={key} availability={availability} disabled={busy || booked} send={send} />
+          ) : null;
+        }
+        if (part.type === "tool-architecture_explainer") {
+          const points = readArchitecture(part.output);
+          return points.length > 0 ? <ArchitectureCard key={key} points={points} /> : null;
+        }
         return null;
       })}
     </>
@@ -712,5 +755,212 @@ function ConfirmationCard({ slot }: { slot?: UiSlot }) {
         </p>
       </div>
     </div>
+  );
+}
+
+function ToolCard({ title, aside, children }: { title: string; aside?: string; children: React.ReactNode }) {
+  return (
+    <div data-tool-card className="rounded-[22px] border p-3" style={{ borderColor: "var(--border-subtle)", background: "var(--chat-card)" }}>
+      <div className="flex items-baseline justify-between gap-3 px-1 pb-2">
+        <p className="text-sm font-semibold">{title}</p>
+        {aside && (
+          <p className="shrink-0 text-xs" style={{ color: "var(--text-secondary)" }}>
+            {aside}
+          </p>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const chipStyle = { borderColor: "var(--border-default)", color: "var(--text-primary)" } as const;
+const CHIP = "inline-flex items-center rounded-full border px-2.5 py-1 text-xs leading-tight";
+const ACTION =
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border px-4 text-sm font-medium transition-[background-color,border-color] duration-150 hover:border-[var(--border-hover)] hover:bg-[var(--chat-chip-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-blue)] motion-reduce:transition-none";
+
+function ProjectCard({ project }: { project: UiProject }) {
+  return (
+    <ToolCard title="Project">
+      <div className="flex flex-col gap-2 px-1">
+        <div>
+          <p className="text-[15px] font-semibold leading-snug">{project.title}</p>
+          <p className="mt-0.5 text-xs font-medium" style={{ color: "var(--accent-violet)" }}>
+            {project.status}
+          </p>
+        </div>
+        <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+          {project.description}
+        </p>
+        {project.tech.length > 0 && (
+          <ul className="flex flex-wrap gap-1.5" aria-label="Tech">
+            {project.tech.map((t) => (
+              <li key={t} className={CHIP} style={chipStyle}>
+                {t}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </ToolCard>
+  );
+}
+
+function ProjectNamesCard({ names }: { names: string[] }) {
+  return (
+    <ToolCard title="Projects on this site">
+      <ul className="flex flex-col gap-1 px-1 text-sm">
+        {names.map((n) => (
+          <li key={n} style={{ color: "var(--text-secondary)" }}>
+            {n}
+          </li>
+        ))}
+      </ul>
+    </ToolCard>
+  );
+}
+
+function SkillsCard({ groups }: { groups: UiSkillGroup[] }) {
+  return (
+    <ToolCard title="Skills">
+      <div className="flex flex-col gap-3 px-1">
+        {groups.map((g) => (
+          <section key={g.title} aria-label={g.title}>
+            <h3 className="pb-1.5 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
+              {g.title}
+            </h3>
+            <ul className="flex flex-wrap gap-1.5">
+              {g.items.map((item) => (
+                <li key={item} className={CHIP} style={chipStyle}>
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </ToolCard>
+  );
+}
+
+function TimelineList({ items }: { items: Array<{ title: string; status: string; when?: string }> }) {
+  return (
+    <ol className="relative ml-2 flex flex-col gap-3 border-l pl-4" style={{ borderColor: "var(--border-default)" }}>
+      {items.map((item, i) => (
+        <li key={`${item.title}-${i}`} className="relative">
+          <span
+            className="absolute top-1.5 -left-[21px] size-2.5 rounded-full"
+            style={{ background: "var(--accent-violet)", boxShadow: "0 0 0 3px var(--chat-card)" }}
+            aria-hidden="true"
+          />
+          {item.when && (
+            <p className="text-xs font-semibold tabular-nums" style={{ color: "var(--accent-violet)" }}>
+              {item.when}
+            </p>
+          )}
+          <p className="text-sm font-medium leading-snug">{item.title}</p>
+          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+            {item.status}
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function TimelineCard({ timeline }: { timeline: UiTimeline }) {
+  return (
+    <ToolCard title="Project timeline">
+      <div className="flex flex-col gap-3 px-1">
+        {timeline.dated.length > 0 && <TimelineList items={timeline.dated} />}
+        {timeline.dated.length === 0 && (
+          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+            The project cards show a status, not a date, so none can be placed in date order.
+          </p>
+        )}
+        {timeline.undated.length > 0 && (
+          <section aria-label="Undated">
+            <h3 className="pb-2 text-xs font-semibold uppercase tracking-wide" style={{ color: "var(--text-secondary)" }}>
+              Undated
+            </h3>
+            <TimelineList items={timeline.undated} />
+          </section>
+        )}
+      </div>
+    </ToolCard>
+  );
+}
+
+function ResumeCard({ path, label }: { path: string; label: string }) {
+  return (
+    <ToolCard title="Resume" aside="PDF">
+      <a
+        href={path}
+        target="_blank"
+        rel="noopener"
+        className={cn(ACTION, "w-full border-transparent")}
+        style={{ background: "var(--chat-bubble-me)", color: "var(--chat-bubble-me-text)" }}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+        </svg>
+        {label}
+      </a>
+    </ToolCard>
+  );
+}
+
+function AvailabilityCard({
+  availability,
+  disabled,
+  send,
+}: {
+  availability: UiAvailability;
+  disabled: boolean;
+  send: (text: string) => void;
+}) {
+  const { earliest, freeInNext7Days, days } = availability;
+  return (
+    <ToolCard title="Availability" aside="Perth time, 30 min">
+      <div className="flex flex-col gap-2 px-1 text-sm">
+        {earliest ? (
+          <p>
+            <span style={{ color: "var(--text-secondary)" }}>Earliest: </span>
+            <span className="font-medium tabular-nums">{earliest.replace(/\s*\(Perth time\)\s*$/i, "")}</span>
+          </p>
+        ) : (
+          <p>No free times in the next 14 days.</p>
+        )}
+        <p style={{ color: "var(--text-secondary)" }}>
+          {freeInNext7Days === 1 ? "1 free slot" : `${freeInNext7Days} free slots`} in the next 7 days
+        </p>
+        {days.length > 0 && (
+          <ul className="flex flex-wrap gap-1.5" aria-label="Next days with free times">
+            {days.map((d) => (
+              <li key={d} className={CHIP} style={chipStyle}>
+                {d}
+              </li>
+            ))}
+          </ul>
+        )}
+        {earliest && (
+          <Button className="mt-1 h-11 w-full" disabled={disabled} onClick={() => send("Show me free times")}>
+            Pick a time
+          </Button>
+        )}
+      </div>
+    </ToolCard>
+  );
+}
+
+function ArchitectureCard({ points }: { points: string[] }) {
+  return (
+    <ToolCard title="How this assistant works">
+      <ul className="flex list-disc flex-col gap-1.5 pr-1 pl-5 text-sm leading-snug" style={{ color: "var(--text-secondary)" }}>
+        {points.map((p) => (
+          <li key={p}>{p}</li>
+        ))}
+      </ul>
+    </ToolCard>
   );
 }

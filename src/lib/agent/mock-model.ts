@@ -35,6 +35,7 @@ function toolChunks(toolName: string, input: unknown): Chunk[] {
 
 interface PromptPart {
   type: string;
+  toolName?: string;
   text?: string;
   output?: { type: string; value?: unknown };
 }
@@ -43,7 +44,27 @@ interface PromptMessage {
   content: string | PromptPart[];
 }
 
-function plan(prompt: PromptMessage[]): Chunk[] {
+// Content tools (dev only): a fixed keyword routes to each one, and only when
+// the handler registered that tool (AGENT_TOOLS_ENABLED).
+const CONTENT_ROUTES: Array<[RegExp, string, (m: RegExpExecArray) => unknown]> = [
+  [/(?:explain|about) project\s+(.+)/i, 'project_explainer', (m) => ({ project: m[1].trim().slice(0, 100) })],
+  [/\bskills?\b/i, 'skills_overview', () => ({})],
+  [/\btimeline\b/i, 'project_timeline', () => ({})],
+  [/\b(resume|cv)\b/i, 'resume_link', () => ({})],
+  [/\b(next availability|when (is he|are you) free|earliest)\b/i, 'next_availability', () => ({})],
+  [/\b(how are you built|architecture)\b/i, 'architecture_explainer', () => ({})],
+];
+
+const CONTENT_REPLIES: Record<string, string> = {
+  project_explainer: 'Here is that project.',
+  skills_overview: 'Here are the skills listed on the site.',
+  project_timeline: 'Here are the projects in order.',
+  resume_link: 'Here is the resume.',
+  next_availability: 'Here is when the owner is free next.',
+  architecture_explainer: 'Here is how this assistant is built.',
+};
+
+function plan(prompt: PromptMessage[], toolNames: string[] = []): Chunk[] {
   const last = prompt[prompt.length - 1];
   if (last?.role === 'tool' && Array.isArray(last.content)) {
     const part = last.content.find((p) => p.type === 'tool-result');
@@ -51,6 +72,10 @@ function plan(prompt: PromptMessage[]): Chunk[] {
     const value = (typeof raw === 'string' ? safeJson(raw) : raw) as
       | { status?: string; slots?: Array<{ label: string }>; code?: string }
       | undefined;
+    if (part?.toolName && CONTENT_REPLIES[part.toolName]) {
+      if (value?.status === 'not_found') return textChunks('I could not find that project. These are the projects on the site.');
+      if (value?.status === 'ok') return textChunks(CONTENT_REPLIES[part.toolName]);
+    }
     if (value?.status === 'ok') {
       // Mirrors the prompt rule: the widget shows the slots as chips, so no list in text.
       return textChunks(
@@ -89,6 +114,11 @@ function plan(prompt: PromptMessage[]): Chunk[] {
       slot_start: book[4].trim(),
     });
   }
+  for (const [re, name, input] of CONTENT_ROUTES) {
+    const m = re.exec(text);
+    if (m && toolNames.includes(name)) return toolChunks(name, input(m));
+  }
+
   if (/slot|free|availab|book|call|meet/i.test(text)) return toolChunks('get_free_slots', {});
   return textChunks('I do not know that. I can share what is on this site, or you can use the contact form at /contact.');
 }
@@ -103,10 +133,10 @@ function safeJson(s: string): unknown {
 
 export function createScriptedModel() {
   return new MockLanguageModelV4({
-    doStream: async ({ prompt }) => ({
+    doStream: async ({ prompt, tools }) => ({
       stream: new ReadableStream({
         start(controller) {
-          for (const chunk of plan(prompt as unknown as PromptMessage[])) controller.enqueue(chunk);
+          for (const chunk of plan(prompt as unknown as PromptMessage[], (tools ?? []).map((t) => t.name))) controller.enqueue(chunk);
           controller.close();
         },
       }),
