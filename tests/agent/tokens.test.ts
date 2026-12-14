@@ -33,7 +33,8 @@ describe('booking token', () => {
   it('rejects a changed signature, a wrong secret and garbage', () => {
     const { token } = signBookingToken(claims, SECRET, NOW, 60);
     const [payload, sig] = token.split('.');
-    const flipped = sig.slice(0, -1) + (sig.endsWith('A') ? 'B' : 'A');
+    // Flip the first char: the last base64url char carries padding bits, so A<->B there can decode to the same bytes.
+    const flipped = (sig.startsWith('A') ? 'B' : 'A') + sig.slice(1);
     expect(verifyBookingToken(`${payload}.${flipped}`, SECRET, NOW).ok).toBe(false);
     expect(verifyBookingToken(token, 'another-secret-'.padEnd(48, 'y'), NOW)).toEqual({ ok: false, reason: 'bad_signature' });
     for (const bad of ['', 'abc', 'a.b.c', '.', `${payload}.`, null, undefined, 'x'.repeat(5000)]) {
