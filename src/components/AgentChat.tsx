@@ -120,6 +120,9 @@ export default function AgentChat() {
                 <p style={{ color: "var(--text-secondary)" }}>
                   Ask about Usama&apos;s work, or find a time for a call. Please do not share sensitive information.
                 </p>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  Chats are logged without personal details to improve the assistant.
+                </p>
                 <div className="flex flex-wrap gap-2">
                   {SUGGESTIONS.map((s) => (
                     <button

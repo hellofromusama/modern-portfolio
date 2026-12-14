@@ -8,6 +8,7 @@ import { clientKey } from './rate-limit';
 import { createAgentTools } from './tools';
 import { parseChatBody } from './validation';
 import { agentLog } from './log';
+import { agentTelemetryOptions, scheduleTelemetryFlush } from './telemetry';
 
 function json(status: number, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -77,7 +78,12 @@ export async function handleAgentRequest(req: Request, runtime: AgentRuntime): P
     now: runtime.now,
   });
 
+  // Langfuse tracing: explicitly off unless LANGFUSE_ENABLED is on. The IP is
+  // only used here to derive a salted, hashed session id.
+  const telemetry = agentTelemetryOptions(ip, runtime.now ? runtime.now() : new Date());
+
   const result = streamText({
+    ...telemetry,
     model,
     instructions: SYSTEM_PROMPT,
     messages: await convertToModelMessages(parsed.messages as UIMessage[]),
@@ -96,6 +102,8 @@ export async function handleAgentRequest(req: Request, runtime: AgentRuntime): P
     stream: result.stream,
     onError: () => 'The assistant had a problem. Please try again, or use the contact form.',
   }).pipeThrough(sanitizeUiStream());
+
+  if (telemetry.telemetry.isEnabled) scheduleTelemetryFlush();
 
   return createUIMessageStreamResponse({ stream, headers: { 'Cache-Control': 'no-store' } });
 }
