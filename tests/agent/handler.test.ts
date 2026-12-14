@@ -46,12 +46,12 @@ describe('POST /api/agent handler', () => {
     expect(system[0].content).toBe(SYSTEM_PROMPT);
   });
 
-  it('runs a tool loop: list slots, then answer', async () => {
+  it('stops after the slot list: the UI draws the chips, so no second model call', async () => {
     const { runtime } = makeRuntime(scriptedModel([toolCall('get_free_slots', {}), text('Here are times')]));
     const body = await (await handleAgentRequest(chat([userMsg('free slots?')]), runtime)).text();
     expect(body).toContain('tool-output-available');
     expect(body).toContain('(Perth time)');
-    expect(body).toContain('Here are times');
+    expect(body).not.toContain('Here are times');
   });
 
   it('books through the tool layer: pending request, owner notified, nothing written', async () => {
