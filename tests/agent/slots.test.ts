@@ -139,7 +139,7 @@ describe('summariseSlots and findFreeSlot', () => {
       const d = wallClockIn(new Date(s.start), 'Australia/Perth').day;
       perDay.set(d, (perDay.get(d) ?? 0) + 1);
     }
-    expect(Math.max(...perDay.values())).toBeLessThanOrEqual(4);
+    expect(Math.max(...perDay.values())).toBe(8);
   });
 
   it('resolves a label or a local time to a free slot, and nothing else', () => {

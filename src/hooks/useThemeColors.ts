@@ -17,12 +17,15 @@ import { useCallback, useEffect, useState } from "react";
  * @returns Record mapping each varName to its resolved value (empty before mount)
  */
 export function useThemeColors(varNames: string[]): Record<string, string> {
+  // Key on the names, not the array: callers often pass a fresh inline array each
+  // render, which would re-run the effect, set state and loop forever.
+  const key = varNames.join("|");
   const read = useCallback((): Record<string, string> => {
     const cs = getComputedStyle(document.documentElement);
     return Object.fromEntries(
-      varNames.map((v) => [v, cs.getPropertyValue(v).trim()])
+      key.split("|").filter(Boolean).map((v) => [v, cs.getPropertyValue(v).trim()])
     );
-  }, [varNames]);
+  }, [key]);
 
   const [colors, setColors] = useState<Record<string, string>>({});
 

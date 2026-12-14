@@ -123,7 +123,7 @@ export default function FundMeWidget() {
   return (
     <>
       {/* Floating Widget */}
-      <div className="fixed bottom-6 right-6 z-50">
+      <div className="float-fundme">
         {/* Tooltip */}
         {showTooltip && !isExpanded && (
           <div className={`absolute bottom-full right-0 mb-2 ${reduceMotion ? '' : 'animate-bounce-calm'}`}>

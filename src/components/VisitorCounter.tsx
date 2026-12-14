@@ -31,7 +31,7 @@ export default function VisitorCounter() {
   if (totalVisitors === 0) return null;
 
   return (
-    <div className="fixed bottom-4 left-4 z-40">
+    <div className="float-counter">
       <div
         className="backdrop-blur-md px-3 py-2 rounded-lg border text-xs"
         style={{
