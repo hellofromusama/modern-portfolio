@@ -3,7 +3,15 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Footer from './Footer';
+import dynamic from 'next/dynamic';
 import FundMeWidget from './FundMeWidget';
+
+// Loaded only when the owner switches the assistant on (NEXT_PUBLIC_AGENT_ENABLED=true).
+// The env var is inlined at build time, so a disabled build ships none of this code.
+const AgentChat =
+  process.env.NEXT_PUBLIC_AGENT_ENABLED === 'true'
+    ? dynamic(() => import('./AgentChat'), { ssr: false })
+    : null;
 
 export default function ConditionalFooter() {
   const pathname = usePathname();
@@ -29,6 +37,7 @@ export default function ConditionalFooter() {
     <>
       <Footer />
       <FundMeWidget />
+      {AgentChat && <AgentChat />}
     </>
   );
 }
