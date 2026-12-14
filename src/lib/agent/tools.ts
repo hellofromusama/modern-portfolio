@@ -5,7 +5,7 @@ import { buildBookingMessage } from './notify/message';
 import type { OwnerNotifier } from './notify/types';
 import type { SlidingWindowLimiter } from './rate-limit';
 import { computeFreeSlots, resolveSlot, summariseSlots } from './slots';
-import { signBookingToken } from './tokens';
+import { signBookingTokenPair } from './tokens';
 import { bookingInputSchema, freeSlotsInputSchema } from './validation';
 import { agentLog } from './log';
 
@@ -118,14 +118,18 @@ export function createAgentTools(deps: AgentToolDeps) {
         }
 
         try {
-          const { token, claims } = signBookingToken(
+          const { confirm, decline } = signBookingTokenPair(
             { name: visitor_name, email: visitor_email, topic, start: slot.start, end: slot.end },
             deps.secret,
             now,
             deps.tokenTtlMinutes ?? getTokenTtlMinutes(),
           );
-          const confirmUrl = `${deps.baseUrl.replace(/\/+$/, '')}/api/agent/confirm?token=${token}`;
-          await deps.getNotifier().notifyOwner(buildBookingMessage(claims, confirmUrl));
+          const origin = deps.baseUrl.replace(/\/+$/, '');
+          const confirmUrl = `${origin}/api/agent/confirm?token=${confirm.token}`;
+          const declineUrl = `${origin}/api/agent/decline?token=${decline.token}`;
+          // The only email this step sends goes to the owner. The visitor is
+          // invited by Google later, and only if the owner confirms.
+          await deps.getNotifier().notifyOwner(buildBookingMessage(confirm.claims, confirmUrl, declineUrl));
         } catch {
           agentLog('notify_failed');
           return { status: 'error' as const, code: 'notify_failed' as const };

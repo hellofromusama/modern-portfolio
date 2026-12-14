@@ -48,22 +48,77 @@ describe('google adapter', () => {
     expect(calls.filter((c) => c.url.includes('/events'))).toHaveLength(0);
   });
 
-  it('writer uses its own events scope and sends no attendees or invitations', async () => {
+  const newEvent = () => ({
+    id: 'a'.repeat(32),
+    start: new Date('2026-12-15T01:00:00Z'),
+    end: new Date('2026-12-15T01:30:00Z'),
+    summary: 's',
+    description: 'd',
+    attendee: { email: mail('visitor'), name: 'Visitor' },
+  });
+
+  it('writer uses its own events scope and invites only the visitor, with Meet, via Google', async () => {
     const calls = stubFetch();
     const w = new GoogleEventWriter({ ...cred, email: mail('write', 'example.test') }, 'cal1');
-    const out = await w.createEvent({
-      id: 'a'.repeat(32),
-      start: new Date('2026-12-15T01:00:00Z'),
-      end: new Date('2026-12-15T01:30:00Z'),
-      summary: 's',
-      description: 'd',
-    });
+    const out = await w.createEvent(newEvent());
     expect(out).toEqual({ created: true });
     expect(claimsOf(calls[0].body).scope).toBe(SCOPE_EVENTS);
     const insert = calls.find((c) => c.url.includes('/events'))!;
-    expect(insert.url).toContain('sendUpdates=none');
-    expect(JSON.parse(insert.body)).not.toHaveProperty('attendees');
-    expect(JSON.parse(insert.body).id).toMatch(/^[0-9a-f]{40}$/);
+    const query = new URL(insert.url).searchParams;
+    expect(query.get('sendUpdates')).toBe('all');
+    expect(query.get('conferenceDataVersion')).toBe('1');
+    const body = JSON.parse(insert.body);
+    expect(body.id).toMatch(/^[0-9a-f]{40}$/);
+    expect(body.attendees).toEqual([{ email: mail('visitor'), displayName: 'Visitor', responseStatus: 'needsAction' }]);
+    expect(body.conferenceData.createRequest.conferenceSolutionKey).toEqual({ type: 'hangoutsMeet' });
+    expect(body.conferenceData.createRequest.requestId).toBe(`meet-${body.id}`);
+    expect(body).toMatchObject({ guestsCanModify: false, guestsCanInviteOthers: false, guestsCanSeeOtherGuests: false });
+    expect(body.reminders).toEqual({
+      useDefault: false,
+      overrides: [
+        { method: 'popup', minutes: 10 },
+        { method: 'email', minutes: 1440 },
+      ],
+    });
+    expect(body.extendedProperties).toEqual({ private: { bookingId: 'a'.repeat(32) } });
+  });
+
+  it('uses a stable event id and Meet requestId, so a retry is the same event', async () => {
+    const calls = stubFetch();
+    const w = new GoogleEventWriter(cred, 'cal1');
+    await w.createEvent(newEvent());
+    await w.createEvent(newEvent());
+    const [b1, b2] = calls.filter((c) => c.url.includes('/events')).map((c) => JSON.parse(c.body));
+    expect(b1.id).toBe(b2.id);
+    expect(b1.conferenceData.createRequest.requestId).toBe(b2.conferenceData.createRequest.requestId);
+  });
+
+  it('returns the Meet and event links Google gives, and only https ones', async () => {
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }));
+      return new Response(
+        JSON.stringify({
+          htmlLink: 'https://calendar.example.test/event?eid=1',
+          conferenceData: { entryPoints: [{ entryPointType: 'video', uri: 'https://meet.example.test/abc-defg-hij' }] },
+          hangoutLink: 'javascript:alert(1)',
+        }),
+      );
+    });
+    const out = await new GoogleEventWriter(cred, 'cal1').createEvent(newEvent());
+    expect(out).toEqual({
+      created: true,
+      meetLink: 'https://meet.example.test/abc-defg-hij',
+      htmlLink: 'https://calendar.example.test/event?eid=1',
+    });
+  });
+
+  it('maps 409 to duplicate', async () => {
+    vi.stubGlobal('fetch', async (url: string) =>
+      url.includes('oauth2')
+        ? new Response(JSON.stringify({ access_token: 't', expires_in: 3600 }))
+        : new Response('{}', { status: 409 }),
+    );
+    expect(await new GoogleEventWriter(cred, 'cal1').createEvent(newEvent())).toEqual({ created: false, reason: 'duplicate' });
   });
 
   it('signs a verifiable RS256 assertion', () => {

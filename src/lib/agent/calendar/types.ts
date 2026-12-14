@@ -21,9 +21,13 @@ export interface NewEvent {
   end: Date;
   summary: string;
   description: string;
+  /** The visitor. Invited only from the confirm route, after the owner confirms. */
+  attendee: { email: string; name: string };
 }
 
-export type CreateEventResult = { created: true } | { created: false; reason: 'duplicate' };
+export type CreateEventResult =
+  | { created: true; meetLink?: string; htmlLink?: string }
+  | { created: false; reason: 'duplicate' };
 
 export interface EventWriter {
   readonly kind: 'google' | 'mock';

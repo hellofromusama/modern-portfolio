@@ -44,8 +44,10 @@ export class GoogleFreeBusyReader implements FreeBusyReader {
 }
 
 /**
- * Creates events with the events scope. Only the confirm route builds this.
- * No attendees are set and no invitations are sent.
+ * Creates events with the events scope. Only the confirm route builds this, and
+ * only after the owner presses Confirm. The visitor is the only attendee, and
+ * Google sends them a standard invitation with a Meet link from the owner's
+ * calendar (sendUpdates=all). The site itself never emails the visitor.
  */
 export class GoogleEventWriter implements EventWriter {
   readonly kind = 'google' as const;
@@ -57,21 +59,59 @@ export class GoogleEventWriter implements EventWriter {
 
   async createEvent(event: NewEvent): Promise<CreateEventResult> {
     const token = await getAccessToken(this.credential, SCOPE_EVENTS);
-    const res = await fetch(`${API}/calendars/${encodeURIComponent(this.calendarId)}/events?sendUpdates=none`, {
+    // Event ids allow a-v and 0-9 only: hex of a hash is valid and stable.
+    const eventId = createHash('sha256').update(event.id).digest('hex').slice(0, 40);
+    const url = `${API}/calendars/${encodeURIComponent(this.calendarId)}/events?sendUpdates=all&conferenceDataVersion=1`;
+    const res = await fetch(url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        // Event ids allow a-v and 0-9 only: hex of a hash is valid and stable.
-        id: createHash('sha256').update(event.id).digest('hex').slice(0, 40),
+        id: eventId,
         summary: event.summary,
         description: event.description,
         start: { dateTime: event.start.toISOString(), timeZone: OWNER_TIMEZONE },
         end: { dateTime: event.end.toISOString(), timeZone: OWNER_TIMEZONE },
+        attendees: [
+          { email: event.attendee.email, displayName: event.attendee.name, responseStatus: 'needsAction' },
+        ],
+        // A stable requestId means a retried insert asks for the same Meet room.
+        conferenceData: {
+          createRequest: { requestId: `meet-${eventId}`, conferenceSolutionKey: { type: 'hangoutsMeet' } },
+        },
+        guestsCanModify: false,
+        guestsCanInviteOthers: false,
+        guestsCanSeeOtherGuests: false,
+        reminders: {
+          useDefault: false,
+          overrides: [
+            { method: 'popup', minutes: 10 },
+            { method: 'email', minutes: 24 * 60 },
+          ],
+        },
+        extendedProperties: { private: { bookingId: event.id } },
       }),
       signal: AbortSignal.timeout(10_000),
     });
     if (res.status === 409) return { created: false, reason: 'duplicate' };
     if (!res.ok) throw new Error(`event insert failed (${res.status})`);
-    return { created: true };
+    const json = (await res.json().catch(() => ({}))) as {
+      hangoutLink?: unknown;
+      htmlLink?: unknown;
+      conferenceData?: { entryPoints?: Array<{ entryPointType?: unknown; uri?: unknown }> };
+    };
+    const video = json.conferenceData?.entryPoints?.find((e) => e.entryPointType === 'video')?.uri;
+    const meetLink = httpsUrl(json.hangoutLink) ?? httpsUrl(video);
+    const htmlLink = httpsUrl(json.htmlLink);
+    return { created: true, ...(meetLink ? { meetLink } : {}), ...(htmlLink ? { htmlLink } : {}) };
+  }
+}
+
+/** Keep a link only if it is a plain https URL. */
+function httpsUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  try {
+    return new URL(value).protocol === 'https:' ? value : undefined;
+  } catch {
+    return undefined;
   }
 }

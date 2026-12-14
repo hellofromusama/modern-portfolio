@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { signBookingToken, verifyBookingToken } from '@/lib/agent/tokens';
+import { signBookingToken, signBookingTokenPair, verifyBookingToken } from '@/lib/agent/tokens';
 import { NOW, SECRET, VISITOR } from './helpers';
 
 const claims = {
@@ -67,6 +67,31 @@ describe('booking token', () => {
     // Even signed with the real secret and no domain prefix, it must not verify.
     const sig = createHmac('sha256', SECRET).update(payload).digest('base64url');
     expect(verifyBookingToken(`${payload}.${sig}`, SECRET, NOW).ok).toBe(false);
+  });
+
+  it('separates confirm and decline: neither token verifies as the other', () => {
+    const { confirm, decline } = signBookingTokenPair(claims, SECRET, NOW, 60);
+    expect(confirm.claims.id).toBe(decline.claims.id);
+    expect(verifyBookingToken(confirm.token, SECRET, NOW, 'confirm').ok).toBe(true);
+    expect(verifyBookingToken(decline.token, SECRET, NOW, 'decline').ok).toBe(true);
+    expect(verifyBookingToken(decline.token, SECRET, NOW, 'confirm')).toEqual({ ok: false, reason: 'bad_signature' });
+    expect(verifyBookingToken(decline.token, SECRET, NOW)).toEqual({ ok: false, reason: 'bad_signature' });
+    expect(verifyBookingToken(confirm.token, SECRET, NOW, 'decline')).toEqual({ ok: false, reason: 'bad_signature' });
+  });
+
+  it('rejects a payload whose action claim was swapped, even with the signature recomputed for its domain', async () => {
+    const { createHmac } = await import('node:crypto');
+    const { decline } = signBookingTokenPair(claims, SECRET, NOW, 60);
+    const body = JSON.parse(Buffer.from(decline.token.split('.')[0], 'base64url').toString());
+    // A decline-claim payload signed under the confirm domain still fails: the claim must match.
+    const payload = Buffer.from(JSON.stringify(body)).toString('base64url');
+    const sig = createHmac('sha256', SECRET).update(`portfolio-agent:booking-confirm:v2.${payload}`).digest('base64url');
+    expect(verifyBookingToken(`${payload}.${sig}`, SECRET, NOW, 'confirm')).toEqual({ ok: false, reason: 'invalid_claims' });
+  });
+
+  it('refuses an email that is not email-shaped', () => {
+    const { token } = signBookingToken({ ...claims, email: 'not an email' }, SECRET, NOW, 60);
+    expect(verifyBookingToken(token, SECRET, NOW)).toEqual({ ok: false, reason: 'invalid_claims' });
   });
 
   it('refuses short or missing secrets', () => {

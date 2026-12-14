@@ -53,6 +53,7 @@ export class MockCalendar implements FreeBusyReader, EventWriter {
     const events = createdEvents();
     if (events.has(event.id)) return { created: false, reason: 'duplicate' };
     events.set(event.id, { start: event.start.toISOString(), end: event.end.toISOString() });
-    return { created: true };
+    // A fake Meet link so the success page can be checked locally. No invite is sent.
+    return { created: true, meetLink: `https://meet.example.test/mock-${event.id.slice(0, 10)}` };
   }
 }

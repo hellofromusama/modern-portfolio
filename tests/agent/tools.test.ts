@@ -96,6 +96,29 @@ describe('request_booking', () => {
     expect(v.ok && v.claims.email).toBe(VISITOR);
   });
 
+  it('owner message has Confirm and Decline links that are not interchangeable', async () => {
+    const { deps, notifier } = toolDeps();
+    await execute(createAgentTools(deps).request_booking, booking);
+    const m = notifier.messages[0];
+    const urls = m.text.match(/https:\/\/\S+/g) ?? [];
+    const confirmUrl = urls.find((u) => u.includes('/api/agent/confirm?token='))!;
+    const declineUrl = urls.find((u) => u.includes('/api/agent/decline?token='))!;
+    expect(confirmUrl && declineUrl).toBeTruthy();
+    const ct = new URL(confirmUrl).searchParams.get('token');
+    const dt = new URL(declineUrl).searchParams.get('token');
+    expect(verifyBookingToken(ct, SECRET, NOW, 'confirm').ok).toBe(true);
+    expect(verifyBookingToken(dt, SECRET, NOW, 'decline').ok).toBe(true);
+    expect(verifyBookingToken(dt, SECRET, NOW, 'confirm').ok).toBe(false);
+    expect(verifyBookingToken(ct, SECRET, NOW, 'decline').ok).toBe(false);
+    // HTML card has both buttons with the same links.
+    expect(m.html).toContain('>Confirm</a>');
+    expect(m.html).toContain('>Decline</a>');
+    expect(m.html).toContain(`href="${confirmUrl}"`);
+    expect(m.html).toContain(`href="${declineUrl}"`);
+    // Visitor text never reaches the subject.
+    expect(m.subject).not.toContain(VISITOR);
+  });
+
   it('escapes visitor text in the HTML body', async () => {
     const { deps, notifier } = toolDeps();
     await execute(createAgentTools(deps).request_booking, {
