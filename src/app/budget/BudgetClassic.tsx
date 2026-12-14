@@ -13,7 +13,7 @@ export default function BudgetClassic() {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: 'assistant',
-      content: 'Hi! 👋 I\'m Usama\'s AI Budget Calculator. I\'m here to help estimate your project cost and timeline.\n\n**Please describe your project:** What features do you need? What problem are you solving? Any specific technologies required?\n\n*💡 Note: This is a fun AI tool for quick estimates. For accurate quotes, contact Usama directly!*',
+      content: 'Hi! 👋 I\'m Usama\'s AI Budget Calculator. I\'m here to help estimate the effort for your project.\n\n**Please describe your project:** What features do you need? What problem are you solving? Any specific technologies required?\n\n*💡 Note: This is a fun AI tool for quick estimates. For accurate quotes, contact Usama directly!*',
       timestamp: new Date()
     }
   ]);
@@ -53,7 +53,8 @@ export default function BudgetClassic() {
 
       const data = await response.json();
 
-      if (response.ok) {
+      // Errors (limits, model failure) also carry a short, honest reply with a booking link.
+      if (response.ok || typeof data.response === 'string') {
         const assistantMessage: ChatMessage = {
           role: 'assistant',
           content: data.response,
@@ -114,7 +115,7 @@ export default function BudgetClassic() {
                 Project Budget Calculator
               </h1>
               <p className="text-base md:text-xl text-center max-w-3xl mx-auto mb-3 md:mb-4" style={{ color: "var(--text-tertiary)" }}>
-                Get instant estimates for your web development project. Describe your requirements and get detailed cost and timeline information.
+                Get instant estimates for your web development project. Describe your requirements and get an effort estimate with phases, team size, risks and assumptions.
               </p>
               <p className="text-xs md:text-sm text-center max-w-2xl mx-auto italic" style={{ color: "var(--text-muted)" }}>
                 ⚡ This is an AI-powered tool for quick estimates. For accurate quotes, please contact directly.
@@ -199,10 +200,10 @@ export default function BudgetClassic() {
             <div className="rounded-xl p-6" style={{ background: "var(--bg-card)", border: "1px solid var(--border-subtle)", boxShadow: "var(--shadow-card)" }}>
               <h3 className="text-lg font-semibold mb-3" style={{ color: "var(--accent-blue)" }}>📊 What You&apos;ll Get</h3>
               <div className="space-y-2 text-sm" style={{ color: "var(--text-tertiary)" }}>
-                <div>• Detailed cost breakdown</div>
-                <div>• Project timeline estimate</div>
-                <div>• Technology recommendations</div>
-                <div>• Feature analysis & suggestions</div>
+                <div>• Effort in person-weeks</div>
+                <div>• Phases and team size</div>
+                <div>• Risks and assumptions</div>
+                <div>• A clear next step: book a call for a quote</div>
               </div>
             </div>
           </div>

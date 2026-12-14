@@ -6,7 +6,7 @@ import BudgetClassic from "./BudgetClassic";
 export const metadata: Metadata = {
   title: "Project Budget Calculator | Perth Web Development Cost Estimates",
   description:
-    "Get instant estimates for your web development project. Describe your requirements and get detailed cost and timeline information from Perth full stack developer Usama Javed.",
+    "Get instant estimates for your web development project. Describe your requirements and get an effort estimate with phases, team size, risks and assumptions from Perth full stack developer Usama Javed.",
 };
 
 export default async function BudgetPage() {
@@ -20,7 +20,7 @@ export default async function BudgetPage() {
         <h1>Project Budget Calculator</h1>
         <p>
           Get instant estimates for your web development project. Describe your requirements and get
-          detailed cost and timeline information.
+          an effort estimate with phases, team size, risks and assumptions.
         </p>
         <p>
           ⚡ This is an AI-powered tool for quick estimates. For accurate quotes, please contact
@@ -35,10 +35,10 @@ export default async function BudgetPage() {
         </ul>
         <h2>What You&apos;ll Get</h2>
         <ul>
-          <li>Detailed cost breakdown</li>
-          <li>Project timeline estimate</li>
-          <li>Technology recommendations</li>
-          <li>Feature analysis &amp; suggestions</li>
+          <li>Effort in person-weeks</li>
+          <li>Phases and team size</li>
+          <li>Risks and assumptions</li>
+          <li>A clear next step: book a call for a quote</li>
         </ul>
         <h2>Need a Detailed Quote?</h2>
         <p>

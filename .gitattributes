@@ -1,0 +1,2 @@
+# Node scripts with a shebang must keep LF endings, or Node and vitest fail to parse them on Windows checkouts.
+*.mjs text eol=lf

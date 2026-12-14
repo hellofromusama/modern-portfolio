@@ -26,7 +26,7 @@ export default function BudgetExperience() {
     {
       role: "assistant",
       content:
-        "Hi! 👋 I'm Usama's AI Budget Calculator. I'm here to help estimate your project cost and timeline.\n\n**Please describe your project:** What features do you need? What problem are you solving? Any specific technologies required?\n\n*💡 Note: This is a fun AI tool for quick estimates. For accurate quotes, contact Usama directly!*",
+        "Hi! 👋 I'm Usama's AI Budget Calculator. I'm here to help estimate the effort for your project.\n\n**Please describe your project:** What features do you need? What problem are you solving? Any specific technologies required?\n\n*💡 Note: This is a fun AI tool for quick estimates. For accurate quotes, contact Usama directly!*",
       timestamp: new Date(),
     },
   ]);
@@ -61,7 +61,8 @@ export default function BudgetExperience() {
 
       const data = await response.json();
 
-      if (response.ok) {
+      // Errors (limits, model failure) also carry a short, honest reply with a booking link.
+      if (response.ok || typeof data.response === "string") {
         const assistantMessage: ChatMessage = {
           role: "assistant",
           content: data.response,
@@ -98,7 +99,7 @@ export default function BudgetExperience() {
       <h1 className="space-h1">Project Budget Calculator</h1>
       <p className="space-body">
         Get instant estimates for your web development project. Describe your requirements and get
-        detailed cost and timeline information.
+        an effort estimate with phases, team size, risks and assumptions.
       </p>
       <p className="space-body" style={{ fontStyle: "italic" }}>
         ⚡ This is an AI-powered tool for quick estimates. For accurate quotes, please contact
