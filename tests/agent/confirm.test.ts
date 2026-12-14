@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MockCalendar, resetMockCalendar } from '@/lib/agent/calendar/mock';
 import type { EventWriter } from '@/lib/agent/calendar/types';
-import { handleConfirmGet, handleConfirmPost, type ConfirmDeps } from '@/lib/agent/confirm';
+import { handleConfirmGet, handleConfirmPost, handleDeclineGet, type ConfirmDeps } from '@/lib/agent/confirm';
 import { SlidingWindowLimiter } from '@/lib/agent/rate-limit';
-import { signBookingToken } from '@/lib/agent/tokens';
+import { signBookingToken, signBookingTokenPair } from '@/lib/agent/tokens';
 import { FREE_SLOT, NOW, SECRET, VISITOR, mail } from './helpers';
 
 const claims = {
@@ -100,6 +100,35 @@ describe('confirm action (POST)', () => {
     const event = createEvent.mock.calls[0][0];
     expect(event.start.toISOString()).toBe(FREE_SLOT);
     expect(event.end.toISOString()).toBe(claims.end);
+    expect(event.attendee).toEqual({ email: VISITOR, name: claims.name });
+  });
+
+  it('shows the Meet link and who Google invited, escaped', async () => {
+    const writer: EventWriter = {
+      kind: 'google',
+      createEvent: async () => ({ created: true, meetLink: 'https://meet.example.test/a"b<c', htmlLink: 'https://calendar.example.test/e' }),
+    };
+    const { d } = deps({ getWriter: () => writer });
+    const html = await (await handleConfirmPost(post(mint()), d)).text();
+    expect(html).toContain(`Google sent the invitation to ${VISITOR}.`);
+    expect(html).toContain('https://meet.example.test/a&quot;b&lt;c');
+    expect(html).not.toContain('a"b<c');
+    expect(html).toContain('Test &lt;b&gt;Visitor&lt;/b&gt;');
+    expect(html).not.toContain('<b>Visitor</b>');
+  });
+
+  it('says plainly that the mock calendar sent no invitation', async () => {
+    const html = await (await handleConfirmPost(post(mint()), deps().d)).text();
+    expect(html).toContain('Mock calendar: no invitation was sent.');
+    expect(html).toContain('https://meet.example.test/mock-');
+  });
+
+  it('refuses a decline token on the confirm endpoint', async () => {
+    const { d, createEvent } = deps();
+    const { decline } = signBookingTokenPair(claims, SECRET, NOW, 60);
+    expect((await handleConfirmPost(post(decline.token), d)).status).toBe(400);
+    expect((await handleConfirmGet(get(decline.token), d)).status).toBe(400);
+    expect(createEvent).not.toHaveBeenCalled();
   });
 
   it('re-checks the slot at confirm time', async () => {
@@ -112,6 +141,7 @@ describe('confirm action (POST)', () => {
       end: new Date(claims.end),
       summary: 's',
       description: 'd',
+      attendee: { email: mail('guest'), name: 'Guest' },
     });
     const res = await handleConfirmPost(post(t), d);
     expect(res.status).toBe(409);
@@ -157,5 +187,53 @@ describe('confirm action (POST)', () => {
     const { d } = deps({ limiter: new SlidingWindowLimiter(1, 1000) });
     await handleConfirmGet(get(mint()), d);
     expect((await handleConfirmGet(get(mint()), d)).status).toBe(429);
+  });
+});
+
+describe('decline (GET)', () => {
+  const dget = (token: string | null) =>
+    new Request(`https://portfolio.example.test/api/agent/decline${token === null ? '' : `?token=${encodeURIComponent(token)}`}`);
+
+  it('shows a page and makes no calendar call', async () => {
+    const { d, createEvent } = deps();
+    const getBusy = vi.spyOn(d.reader, 'getBusy');
+    const getWriter = vi.fn(d.getWriter);
+    const { decline } = signBookingTokenPair(claims, SECRET, NOW, 60);
+    const res = await handleDeclineGet(dget(decline.token), { ...d, getWriter } as ConfirmDeps);
+    const html = await res.text();
+    expect(res.status).toBe(200);
+    expect(html).toContain('Request declined');
+    expect(html).toContain('nothing was sent to the visitor');
+    expect(html).toContain('Test &lt;b&gt;Visitor&lt;/b&gt;');
+    expect(html).not.toContain('<form');
+    expect(createEvent).not.toHaveBeenCalled();
+    expect(getBusy).not.toHaveBeenCalled();
+    expect(getWriter).not.toHaveBeenCalled();
+    expect(res.headers.get('referrer-policy')).toBe('no-referrer');
+  });
+
+  it('refuses a confirm token', async () => {
+    const { d } = deps();
+    const res = await handleDeclineGet(dget(mint()), d);
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain('This decline link is not valid.');
+  });
+
+  it('refuses missing, garbage and expired tokens', async () => {
+    const { d } = deps();
+    const { decline } = signBookingTokenPair(claims, SECRET, NOW, 60);
+    expect((await handleDeclineGet(dget(null), d)).status).toBe(400);
+    expect((await handleDeclineGet(dget('a.b'), d)).status).toBe(400);
+    const late = { ...d, now: () => new Date(NOW.getTime() + 2 * 3_600_000) };
+    expect((await handleDeclineGet(dget(decline.token), late)).status).toBe(410);
+  });
+
+  it('a confirm after viewing the decline page still needs a confirm token', async () => {
+    const { d, createEvent } = deps();
+    const { confirm, decline } = signBookingTokenPair(claims, SECRET, NOW, 60);
+    await handleDeclineGet(dget(decline.token), d);
+    expect((await handleConfirmPost(post(decline.token), d)).status).toBe(400);
+    expect((await handleConfirmPost(post(confirm.token), d)).status).toBe(200);
+    expect(createEvent).toHaveBeenCalledTimes(1);
   });
 });
