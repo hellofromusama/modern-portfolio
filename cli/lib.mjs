@@ -17,6 +17,7 @@ const OPTIONS = {
   since: { type: 'string' },
   mark: { type: 'boolean', default: false },
   'env-file': { type: 'string' },
+  kind: { type: 'string' },
 };
 
 // Which flags each command accepts (json and help are always allowed).
@@ -24,7 +25,7 @@ const ALLOWED = {
   health: ['base'],
   slots: ['base'],
   chat: ['base'],
-  eval: ['base'],
+  eval: ['base', 'kind'],
   env: [],
   traces: ['errors', 'since', 'env-file'],
   'token-age': ['mark'],

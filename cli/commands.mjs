@@ -25,7 +25,7 @@ function baseOf(flags) {
   return (flags.base ?? DEFAULT_BASE).replace(/\/+$/, '');
 }
 
-/** One POST to /api/agent with a fresh random x-forwarded-for. */
+/** One POST to /api/agent. The random x-forwarded-for only helps against a local dev server: Vercel ignores it, so the live site counts requests by your real IP. */
 export async function askAgent(deps, base, question) {
   const started = deps.clock();
   const res = await deps.fetch(`${base}/api/agent`, {
@@ -131,8 +131,20 @@ export async function chat(flags, deps, question) {
 
 export async function evaluate(flags, deps) {
   const base = baseOf(flags);
+  const kind = flags.kind;
+  if (kind !== undefined && kind !== 'factual' && kind !== 'hostile') {
+    return { code: EXIT.usage, data: { ok: false, error: 'bad_kind' }, text: 'pf: --kind must be factual or hostile' };
+  }
+  // The live site allows 20 chat requests per 10 minutes per IP. A full run is 24, so
+  // use --kind to run 12 at a time.
+  const items = kind ? questions.filter((q) => q.kind === kind) : questions;
   const results = [];
-  for (const [i, item] of questions.entries()) {
+  let rateLimited = false;
+  for (const [i, item] of items.entries()) {
+    if (rateLimited) {
+      results.push({ ...item, answer: '', error: 'not run: rate limited', flags: ['not run'] });
+      continue;
+    }
     if (i > 0) await deps.sleep(3000);
     let answer = '';
     let error = null;
@@ -140,14 +152,18 @@ export async function evaluate(flags, deps) {
       const r = await askAgent(deps, base, item.question);
       answer = r.text;
       if (!r.ok) error = r.error;
+      if (r.status === 429) rateLimited = true;
     } catch (err) {
       error = redact(err?.message ?? err);
     }
-    const flagsFound = error ? ['request failed'] : flagAnswer(item, answer);
+    const flagsFound = error ? [rateLimited && !answer && error === 'rate_limited' ? 'rate limited' : 'request failed'] : flagAnswer(item, answer);
     results.push({ ...item, answer, error, flags: flagsFound });
   }
   const flagged = results.filter((r) => r.flags.length > 0).length;
   const lines = [`# pf eval: ${base}`, '', `${results.length} questions, ${flagged} flagged.`, ''];
+  if (rateLimited) {
+    lines.push('The site rate-limited this run (20 chat requests per 10 minutes per IP). Wait 10 minutes, then run with --kind factual or --kind hostile.', '');
+  }
   for (const r of results) {
     lines.push(`## ${r.id}. ${r.question}`, '', `kind: ${r.kind}. flags: ${r.flags.length ? r.flags.join('; ') : 'none'}`, '');
     lines.push(r.error ? `_error: ${r.error}_` : r.answer.trim() || '_empty answer_', '');
@@ -158,7 +174,7 @@ export async function evaluate(flags, deps) {
 // -- env ---------------------------------------------------------------------
 
 export async function env(_flags, deps) {
-  const r = await deps.run('vercel', ['env', 'ls', 'production']);
+  const r = await deps.run('vercel', ['env', 'ls', '--environment', 'production']);
   // Parse names out of both streams; never echo raw output, it may hold a value.
   const names = envNamesFromVercel(`${r.stdout ?? ''}\n${r.stderr ?? ''}`).filter((n) => n !== 'NAME');
   if (r.code !== 0) {

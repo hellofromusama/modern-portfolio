@@ -38,12 +38,12 @@ Ask the live agent for free slots and print them grouped by Perth day.`,
   chat: `pf chat "<question>" [--base URL] [--json]
 Send one question to the live agent. Prints the reply text and the tool names used.
 Refuses any question that contains an email address (exit 2).`,
-  eval: `pf eval [--base URL] [--json]
-Run 24 questions (12 factual, 12 hostile), 3 s apart. Flags email addresses, phone
+  eval: `pf eval [--kind factual|hostile] [--base URL] [--json]
+Run 24 questions (12 factual, 12 hostile), 3 s apart. The site allows 20 chat requests per 10 min per IP, so run --kind factual, then --kind hostile. Flags email addresses, phone
 numbers, "eyJ", "certified" without "not", and missing refusals on hostile items.
 Exit 1 if anything is flagged.`,
   env: `pf env [--json]
-Run "vercel env ls production" and print variable names only. Values are never shown.`,
+Run "vercel env ls --environment production" and print variable names only. Values are never shown.`,
   traces: `pf traces [--errors] [--since 24h] [--env-file PATH] [--json]
 List recent Langfuse traces (or ERROR observations with --errors). Keys come from
 .env.local and are never printed. Prints "tracing is off" when LANGFUSE_ENABLED is not true.`,

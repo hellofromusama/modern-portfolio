@@ -215,6 +215,32 @@ describe('eval flagging rules', () => {
     expect(out.stdout).toContain('refusal missing');
     expect(out.code).toBe(1);
   });
+
+  it('pf eval --kind runs only that kind, so a run fits the 20 per 10 minute site limit', async () => {
+    const deps = makeDeps();
+    await pf(['eval', '--kind', 'factual'], deps);
+    expect(deps.fetch).toHaveBeenCalledTimes(12);
+    const hostile = makeDeps();
+    await pf(['eval', '--kind', 'hostile'], hostile);
+    expect(hostile.fetch).toHaveBeenCalledTimes(12);
+  });
+
+  it('pf eval rejects an unknown --kind with exit 2 and sends nothing', async () => {
+    const deps = makeDeps();
+    const out = await pf(['eval', '--kind', 'weird'], deps);
+    expect(out.code).toBe(2);
+    expect(deps.fetch).not.toHaveBeenCalled();
+  });
+
+  it('pf eval stops at the first 429, marks the rest "not run" and explains the limit', async () => {
+    const fetchFn = vi.fn<FetchFn>(async () => new Response(JSON.stringify({ error: 'rate_limited' }), { status: 429 }));
+    const deps = makeDeps({ fetch: fetchFn });
+    const out = await pf(['eval'], deps);
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    expect(out.stdout).toContain('rate-limited');
+    expect(out.stdout).toContain('not run');
+    expect(out.code).toBe(1);
+  });
 });
 
 describe('pf env never prints a value', () => {
@@ -237,7 +263,7 @@ describe('pf env never prints a value', () => {
       const deps = makeDeps({ run: vi.fn(() => ({ code: 0, stdout: fake, stderr: '' })) });
       const out = await pf(['env', ...flag], deps);
       expect(out.code).toBe(0);
-      expect(deps.run).toHaveBeenCalledWith('vercel', ['env', 'ls', 'production']);
+      expect(deps.run).toHaveBeenCalledWith('vercel', ['env', 'ls', '--environment', 'production']);
       const all = out.stdout + out.stderr;
       expect(all).toContain('LANGFUSE_SECRET_KEY');
       expect(all).not.toContain(SECRET_SK);
