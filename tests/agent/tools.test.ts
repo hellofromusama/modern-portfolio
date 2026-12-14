@@ -123,6 +123,25 @@ describe('request_booking', () => {
     expect(notifier.messages).toHaveLength(0);
   });
 
+  it('accepts the label or a local time for a free slot (history has no tool results)', async () => {
+    for (const s of ['Tue 15 Dec, 09:00 (Perth time)', 'Tue 15 Dec, 09:00', '2026-12-15T09:00']) {
+      const { deps, notifier } = toolDeps();
+      const r = await execute<{ status: string }>(createAgentTools(deps).request_booking, { ...booking, slot_start: s });
+      expect(r.status, s).toBe('pending');
+      expect(notifier.messages, s).toHaveLength(1);
+    }
+  });
+
+  it('still refuses busy or made-up slots given as labels, local times or words', async () => {
+    const { deps, notifier } = toolDeps();
+    const t = createAgentTools(deps).request_booking;
+    for (const s of ['Tue 15 Dec, 10:00 (Perth time)', '2026-12-15T10:00', 'tomorrow', 'Tue 15 Dec']) {
+      const r = await execute<{ code: string }>(t, { ...booking, slot_start: s });
+      expect(r.code, s).toBe('slot_unavailable');
+    }
+    expect(notifier.messages).toHaveLength(0);
+  });
+
   it('rejects invalid input with field names only', async () => {
     const { deps, notifier } = toolDeps();
     const r = await execute<{ status: string; fields: string[] }>(createAgentTools(deps).request_booking, {

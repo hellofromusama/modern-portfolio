@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseWorkingHours } from '@/lib/agent/config';
 import { MockCalendar } from '@/lib/agent/calendar/mock';
-import { computeFreeSlots, findFreeSlot, summariseSlots } from '@/lib/agent/slots';
+import { computeFreeSlots, findFreeSlot, resolveSlot, summariseSlots } from '@/lib/agent/slots';
 import { addCalendarDays, isoWeekday, wallClockIn, wallClockToUtc } from '@/lib/agent/time';
 import { NOW } from './helpers';
 
@@ -140,6 +140,27 @@ describe('summariseSlots and findFreeSlot', () => {
       perDay.set(d, (perDay.get(d) ?? 0) + 1);
     }
     expect(Math.max(...perDay.values())).toBeLessThanOrEqual(4);
+  });
+
+  it('resolves a label or a local time to a free slot, and nothing else', () => {
+    const all = computeFreeSlots({ ...base, busy: [] });
+    const nine = perth(15, '09:00');
+    const label = all.find((s) => s.start === nine)!.label;
+    expect(resolveSlot(all, nine)?.start).toBe(nine);
+    expect(resolveSlot(all, '2026-12-15T09:00')?.start).toBe(nine);
+    expect(resolveSlot(all, '2026-12-15 09:00:00')?.start).toBe(nine);
+    expect(resolveSlot(all, label)?.start).toBe(nine);
+    expect(resolveSlot(all, label.replace(/\s*\(.*\)/, ''))?.start).toBe(nine);
+    expect(resolveSlot(all, label.toUpperCase())?.start).toBe(nine);
+    for (const bad of ['', '   ', 'tomorrow', '2026-12-15T09:15', '2026-12-15T03:00', 'Tue 15 Dec', 'Tue 15 Dec, 09:15']) {
+      expect(resolveSlot(all, bad), bad).toBeUndefined();
+    }
+    // A busy slot is never resolved, whatever form it comes in.
+    const busy = [{ start: perth(15, '09:00'), end: perth(15, '09:30') }];
+    const some = computeFreeSlots({ ...base, busy });
+    expect(resolveSlot(some, nine)).toBeUndefined();
+    expect(resolveSlot(some, '2026-12-15T09:00')).toBeUndefined();
+    expect(resolveSlot(some, label)).toBeUndefined();
   });
 
   it('finds only exact free slot starts', () => {

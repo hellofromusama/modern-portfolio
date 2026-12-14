@@ -4,7 +4,7 @@ import type { FreeBusyReader } from './calendar/types';
 import { buildBookingMessage } from './notify/message';
 import type { OwnerNotifier } from './notify/types';
 import type { SlidingWindowLimiter } from './rate-limit';
-import { computeFreeSlots, findFreeSlot, summariseSlots } from './slots';
+import { computeFreeSlots, resolveSlot, summariseSlots } from './slots';
 import { signBookingToken } from './tokens';
 import { bookingInputSchema, freeSlotsInputSchema } from './validation';
 import { agentLog } from './log';
@@ -97,7 +97,7 @@ export function createAgentTools(deps: AgentToolDeps) {
         const now = clock();
         let slot;
         try {
-          slot = findFreeSlot(await loadSlots(deps, now), slot_start);
+          slot = resolveSlot(await loadSlots(deps, now), slot_start);
         } catch {
           agentLog('calendar_unavailable', { adapter: deps.calendar.kind });
           return { status: 'error' as const, code: 'calendar_unavailable' as const };
