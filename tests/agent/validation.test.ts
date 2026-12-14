@@ -24,7 +24,8 @@ describe('bookingInputSchema', () => {
     ['topic too short', { topic: 'hi' }],
     ['topic too long', { topic: 'a'.repeat(301) }],
     ['topic with script', { topic: '<script>alert(1)</script>' }],
-    ['bad date', { slot_start: 'tomorrow' }],
+    ['empty slot', { slot_start: '' }],
+    ['slot too long', { slot_start: 'x'.repeat(61) }],
     ['missing field', { slot_start: undefined }],
   ])('rejects %s', (_label, patch) => {
     expect(bookingInputSchema.safeParse({ ...good, ...patch }).success).toBe(false);

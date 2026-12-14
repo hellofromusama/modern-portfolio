@@ -21,7 +21,8 @@ export const bookingInputSchema = z.object({
   visitor_name: shortText(1, 80),
   visitor_email: z.string().trim().max(254).pipe(z.email()),
   topic: shortText(5, 300),
-  slot_start: z.string().trim().max(40).pipe(z.iso.datetime({ offset: true })),
+  // Free text on purpose: the server resolves it to a free slot (see resolveSlot).
+  slot_start: z.string().trim().min(1).max(60),
 });
 export type BookingInput = z.infer<typeof bookingInputSchema>;
 

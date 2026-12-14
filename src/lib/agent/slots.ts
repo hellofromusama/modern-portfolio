@@ -114,3 +114,48 @@ export function findFreeSlot(slots: Slot[], startIso: string): Slot | undefined 
   if (!Number.isFinite(t)) return undefined;
   return slots.find((s) => Date.parse(s.start) === t);
 }
+
+const NAIVE_LOCAL = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?$/;
+const HAS_ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+
+function normaliseLabel(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/\(.*?\)/g, '')
+    .replace(/perth time/g, '')
+    .replace(/[,\s]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Resolve what the model sent as `slot_start` to one of the free slots.
+ * The chat history has no tool results, so on a later turn the model may only
+ * know the label ("Wed 16 Dec, 11:30"). Accepted, in this order:
+ *   1. an exact ISO instant with a zone (the copy from get_free_slots)
+ *   2. a local date-time without a zone, read as owner time
+ *   3. the slot label, with or without "(Perth time)"
+ * Whatever matches must still be in `slots`, so nothing outside the free list
+ * can ever be requested.
+ */
+export function resolveSlot(
+  slots: Slot[],
+  input: string,
+  timeZone = OWNER_TIMEZONE,
+): Slot | undefined {
+  const text = input.trim();
+  if (!text) return undefined;
+
+  if (HAS_ZONE.test(text)) return findFreeSlot(slots, text);
+
+  const naive = NAIVE_LOCAL.exec(text);
+  if (naive) {
+    const [, y, mo, d, h, mi] = naive.map(Number) as number[];
+    const utc = wallClockToUtc(y, mo, d, h, mi, timeZone);
+    return findFreeSlot(slots, utc.toISOString());
+  }
+
+  const wanted = normaliseLabel(text);
+  if (!wanted) return undefined;
+  const hits = slots.filter((s) => normaliseLabel(s.label) === wanted);
+  return hits.length === 1 ? hits[0] : undefined;
+}
