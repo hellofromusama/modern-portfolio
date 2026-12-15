@@ -280,6 +280,10 @@ body {
   bottom: var(--float-bottom);
   height: min(640px, calc(100dvh - var(--float-top) - var(--float-bottom)));
 }
+/* A call adds a status row and captions, so the booking form needs the extra height. */
+.float-chat-panel-call {
+  height: min(760px, calc(100dvh - var(--float-top) - var(--float-bottom)));
+}
 .float-counter {
   position: fixed;
   left: calc(var(--float-edge) + env(safe-area-inset-left));

@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
 
+// Voice calls (docs/portfolio-agent.md). Off: no call button is built and the microphone stays blocked.
+const voiceEnabled =
+  process.env.AGENT_VOICE_ENABLED === 'true' && process.env.NEXT_PUBLIC_AGENT_ENABLED === 'true';
+
 const nextConfig: NextConfig = {
+  env: { AGENT_VOICE_UI: voiceEnabled ? 'true' : '' },
   reactStrictMode: true,
   compress: true,
   poweredByHeader: false,
@@ -55,7 +60,7 @@ const nextConfig: NextConfig = {
           },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=(self)'
+            value: `camera=(), microphone=(${voiceEnabled ? 'self' : ''}), geolocation=(self)`
           }
         ],
       },

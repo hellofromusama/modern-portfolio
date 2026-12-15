@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { AnimatePresence, motion, useDragControls, useReducedMotion, type PanInfo } from "motion/react";
@@ -30,6 +31,11 @@ import {
   type UiSkillGroup,
   type UiTimeline,
 } from "@/lib/agent/content-ui";
+import { END_NOTICE, chooseMode, type EndReason, type VoiceSupport } from "@/lib/agent/voice/client/call-state";
+import { detectVoiceSupport } from "@/lib/agent/voice/client/support";
+
+// Set at build time by next.config.ts from AGENT_VOICE_ENABLED. Off: no button, and the call code is not shipped.
+const VoiceCall = process.env.AGENT_VOICE_UI === "true" ? dynamic(() => import("./VoiceCall"), { ssr: false }) : null;
 
 const MAX_CHARS = 1000;
 const DAYS_SHOWN_FIRST = 3;
@@ -87,6 +93,21 @@ function displayUserText(text: string): string {
     .join("\n");
 }
 
+/** What browser speech reads aloud after a chat turn. The slot list is a card, so it has no text of its own. */
+function spokenReply(m: UIMessage | undefined, error: Error | undefined): string {
+  if (error) return friendlyError(error.message);
+  const text = m?.role === "assistant" ? m.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim() : "";
+  return text || "Here are the free times in Perth time. Tap one on the screen to request it.";
+}
+
+interface ActiveCall {
+  id: string;
+  audio: AudioContext | null;
+  support: VoiceSupport;
+  /** Messages before the call. Only newer cards belong on the call screen. */
+  from: number;
+}
+
 function hasVisibleText(m: UIMessage | undefined): boolean {
   return !!m?.parts.some((p) => p.type === "text" && p.text.trim().length > 0);
 }
@@ -98,7 +119,8 @@ interface Props {
 
 export default function AgentChatPanel({ open, onClose }: Props) {
   const [input, setInput] = useState("");
-  const { messages, sendMessage, status, error } = useChat({
+  const reduce = useReducedMotion();
+  const { messages, setMessages, sendMessage, status, error } = useChat({
     transport: new DefaultChatTransport({ api: "/api/agent" }),
   });
   const busy = status === "submitted" || status === "streaming";
@@ -113,23 +135,94 @@ export default function AgentChatPanel({ open, onClose }: Props) {
     [busy, sendMessage],
   );
 
+  // Voice call. Its slot list and booking result are added to the chat as normal
+  // tool messages, so the call screen and the chat show the same cards.
+  const [voice] = useState<VoiceSupport | null>(() => {
+    if (!VoiceCall) return null;
+    const support = detectVoiceSupport();
+    return chooseMode(support) ? support : null;
+  });
+  const [call, setCall] = useState<ActiveCall | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const startCall = () => {
+    if (!voice) return;
+    setNotice(null);
+    setCall({
+      id: `voice-${Date.now()}`,
+      audio: chooseMode(voice) === "live" ? new AudioContext() : null,
+      support: voice,
+      from: messages.length,
+    });
+  };
+  const endCall = (reason: EndReason) => {
+    setCall(null);
+    setNotice(END_NOTICE[reason]);
+  };
+  const addToolResult = (name: string, output: unknown) => {
+    const shown = name === "get_free_slots" ? readSlots(output).length > 0 : isPendingBooking(output);
+    if (!call || !shown) return;
+    const id = `${call.id}-${name}`;
+    const message = {
+      id,
+      role: "assistant",
+      parts: [{ type: `tool-${name}`, toolCallId: id, state: "output-available", input: {}, output }],
+    } as UIMessage;
+    // One card per tool and call: a second look at the calendar replaces the first.
+    setMessages((prev) => [...prev.filter((m) => m.id !== id), message]);
+  };
+
   return (
     <AnimatePresence>
       {open && (
         <Sheet
           key="sheet"
-          onClose={onClose}
+          onClose={() => {
+            setCall(null);
+            onClose();
+          }}
           messages={messages}
           status={status}
           busy={busy}
           error={error}
           input={input}
           setInput={setInput}
-          send={send}
+          send={(text) => {
+            setNotice(null);
+            send(text);
+          }}
+          notice={notice}
+          onCall={voice ? startCall : undefined}
+          call={
+            call && VoiceCall ? (
+              <VoiceCall
+                key={call.id}
+                audio={call.audio}
+                support={call.support}
+                reduce={!!reduce}
+                chatBusy={busy}
+                chatReply={spokenReply(messages[messages.length - 1], error)}
+                chatSend={send}
+                renderCards={(sendInCall) => callCard(messages.slice(call.from), busy, !!reduce, sendInCall)}
+                onToolResult={addToolResult}
+                onEnd={endCall}
+              />
+            ) : null
+          }
         />
       )}
     </AnimatePresence>
   );
+}
+
+/** The newest card of this call: the booking result once there is one, else the latest slot list. */
+function callCard(messages: UIMessage[], busy: boolean, reduce: boolean, send: (text: string) => void) {
+  const outputs = (type: string) =>
+    messages.flatMap((m) => m.parts.flatMap((p) => (p.type === type && "output" in p ? [{ id: m.id, output: p.output as unknown }] : [])));
+  const booking = outputs("tool-request_booking").findLast((p) => isPendingBooking(p.output));
+  if (booking && isPendingBooking(booking.output)) return <ConfirmationCard slot={booking.output.slot} />;
+  const list = outputs("tool-get_free_slots").findLast((p) => readSlots(p.output).length > 0);
+  return list ? <SlotPicker key={list.id} slots={readSlots(list.output)} disabled={busy} send={send} reduce={reduce} /> : null;
 }
 
 interface SheetProps {
@@ -141,9 +234,15 @@ interface SheetProps {
   input: string;
   setInput: (v: string) => void;
   send: (text: string) => void;
+  /** One line about how the last call ended. */
+  notice: string | null;
+  /** Undefined hides the Call button. */
+  onCall: (() => void) | undefined;
+  /** The call screen. It replaces the messages and the composer while a call runs. */
+  call: React.ReactNode;
 }
 
-function Sheet({ onClose, messages, status, busy, error, input, setInput, send }: SheetProps) {
+function Sheet({ onClose, messages, status, busy, error, input, setInput, send, notice, onCall, call }: SheetProps) {
   const reduce = useReducedMotion();
   const mobile = useIsMobile();
   const keyboard = useKeyboardInset(mobile);
@@ -152,6 +251,7 @@ function Sheet({ onClose, messages, status, busy, error, input, setInput, send }
   const inputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const inCall = !!call;
 
   // Focus moves into the sheet on open. On phones focus the sheet itself so the keyboard does not jump up.
   useEffect(() => {
@@ -217,7 +317,15 @@ function Sheet({ onClose, messages, status, busy, error, input, setInput, send }
     const lastHasSlots = last?.role === "assistant" && last.parts.some((p) => p.type === "tool-get_free_slots" && "output" in p);
     if (lastHasSlots && pickers && pickers.length > 0) pickers[pickers.length - 1].scrollIntoView({ behavior, block: "start" });
     else endRef.current?.scrollIntoView({ behavior, block: "end" });
-  }, [messages, typing, reduce, last]);
+  }, [messages, typing, reduce, last, inCall, notice]);
+
+  // Focus goes back to the Call button when the call screen closes.
+  const callButtonRef = useRef<HTMLButtonElement>(null);
+  const wasInCall = useRef(false);
+  useEffect(() => {
+    if (wasInCall.current && !inCall) callButtonRef.current?.focus();
+    wasInCall.current = inCall;
+  }, [inCall]);
 
   const booked = useMemo(
     () =>
@@ -264,9 +372,11 @@ function Sheet({ onClose, messages, status, busy, error, input, setInput, send }
         aria-labelledby={titleId}
         tabIndex={-1}
         data-float="chat-panel"
+        data-keyboard={keyboard.inset > 0}
         className={cn(
-          "fixed z-[70] flex flex-col overflow-hidden border outline-none backdrop-blur-2xl font-[family-name:var(--font-geist-sans)]",
+          "group/sheet fixed z-[70] flex flex-col overflow-hidden border outline-none backdrop-blur-2xl font-[family-name:var(--font-geist-sans)]",
           mobile ? "inset-x-0 rounded-t-[28px] border-b-0" : "float-chat-panel w-[400px] rounded-[28px]",
+          inCall && "float-chat-panel-call",
         )}
         style={{
           background: "var(--chat-surface)",
@@ -320,12 +430,28 @@ function Sheet({ onClose, messages, status, busy, error, input, setInput, send }
               <h2 id={titleId} className="text-[15px] font-semibold leading-tight">
                 Usama&apos;s AI assistant
               </h2>
-              <p className="mt-0.5 flex items-center gap-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
-                <span className="size-2 shrink-0 rounded-full" style={{ background: "#22c55e" }} aria-hidden="true" />
+              <p className="mt-0.5 flex items-start gap-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                <span className="mt-1 size-2 shrink-0 rounded-full" style={{ background: "#22c55e" }} aria-hidden="true" />
                 Online. An AI, not Usama. It can be wrong.
               </p>
             </div>
-            <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close chat" onPointerDown={(e) => e.stopPropagation()}>
+            {onCall && !inCall && (
+              <Button
+                ref={callButtonRef}
+                variant="outline"
+                size="sm"
+                onClick={onCall}
+                disabled={busy}
+                aria-label="Call the AI assistant"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.5 2.8.6a2 2 0 0 1 1.7 2.1z" />
+                </svg>
+                Call
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" onClick={onClose} aria-label={inCall ? "End call and close chat" : "Close chat"} onPointerDown={(e) => e.stopPropagation()}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
                 <path d="M6 6l12 12M18 6L6 18" />
               </svg>
@@ -333,7 +459,10 @@ function Sheet({ onClose, messages, status, busy, error, input, setInput, send }
           </div>
         </header>
 
+        {call}
+
         {/* Messages */}
+        {!inCall && (
         <div
           ref={logRef}
           role="log"
@@ -369,11 +498,18 @@ function Sheet({ onClose, messages, status, busy, error, input, setInput, send }
                 {friendlyError(error.message)}
               </p>
             )}
+            {notice && (
+              <p role="status" data-call-notice className="rounded-2xl border px-4 py-2.5 text-sm" style={{ borderColor: "var(--border-default)", background: "var(--chat-card)" }}>
+                {notice}
+              </p>
+            )}
             <div ref={endRef} />
           </div>
         </div>
+        )}
 
         {/* Composer */}
+        {!inCall && (
         <div className="shrink-0 border-t px-3 pt-3 pb-2" style={{ borderColor: "var(--border-subtle)" }}>
           <form
             onSubmit={(e) => {
@@ -406,6 +542,7 @@ function Sheet({ onClose, messages, status, busy, error, input, setInput, send }
             Chats are logged without personal details to improve the assistant.
           </p>
         </div>
+        )}
       </motion.section>
     </>
   );

@@ -47,6 +47,10 @@ Real values go in `.env.local` locally and in Vercel project settings for produc
 | `NEXT_PUBLIC_AGENT_ENABLED` | yes | Master switch for widget and API. Only the exact value `true` turns it on. |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | prod | Gemini key from Google AI Studio (free tier). |
 | `AGENT_MODEL_ID` | no | Model id. Default `gemini-flash-latest`. |
+| `AGENT_VOICE_ENABLED` | no | `true` adds the voice call. Anything else: no button, and the voice routes answer 404. |
+| `VOICE_MODEL_ID` | no | Live model. Default `models/gemini-2.5-flash-native-audio-latest`. |
+| `VOICE_LIVE_API_VERSION` | no | `v1alpha` (default) or `v1beta`, used for both the token and the WebSocket. |
+| `VOICE_LIVE_ORIGIN` | dev | Mock Live server on `http://127.0.0.1:<port>`. Ignored in production. |
 | `AGENT_LLM` | dev | `mock` uses a scripted model. Ignored in production. |
 | `AGENT_CONFIRM_SECRET` | prod | HMAC secret for confirm links, at least 32 random characters. |
 | `AGENT_PUBLIC_BASE_URL` | prod | Public origin used in the confirm link. Required in production. |
@@ -96,6 +100,24 @@ To use the real model locally, remove `AGENT_LLM` and set `GOOGLE_GENERATIVE_AI_
 
 To switch the assistant off, set `NEXT_PUBLIC_AGENT_ENABLED` to anything but `true` and redeploy.
 The API then answers 404 and the widget code is not shipped.
+
+## Voice call
+
+Off by default.
+Set `AGENT_VOICE_ENABLED=true` and redeploy: the button and the microphone permission header are fixed at build time.
+
+1. The browser asks for the microphone, then calls `POST /api/agent/voice/token`.
+2. The server checks the caps and mints a single-use Gemini Live token that expires after 3 minutes. The model, the instruction and the two tools are sealed into it. The API key stays on the server.
+3. The browser opens the Live WebSocket to Google. Audio and captions never pass through this site and are not stored or logged.
+4. Each Live tool call goes to `POST /api/agent/voice/tool`, which runs the text agent's own `get_free_slots` or `request_booking`. The call is bound to a signed session id that expires 30 seconds after the call limit.
+
+Caps: 3 minutes a call, 2 calls per visitor and 30 minutes site-wide in 24 hours.
+Every call counts as a full 3 minutes, so the site allows 10 calls a day.
+The counters are in memory: each server instance keeps its own, and a cold start resets them.
+
+If the Live service cannot start the call, the browser's own speech recognition and speech output drive the text agent.
+With neither available the Call button is hidden.
+Code: `src/lib/agent/voice/`, `src/components/VoiceCall.tsx`.
 
 ## Threat model
 
