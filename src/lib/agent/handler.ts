@@ -12,7 +12,7 @@ import { agentLog } from './log';
 import { agentTelemetryOptions, scheduleTelemetryFlush } from './telemetry';
 import { stopAfterSlots } from './stop';
 
-function json(status: number, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
+export function json(status: number, body: Record<string, unknown>, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers },
@@ -20,7 +20,7 @@ function json(status: number, body: Record<string, unknown>, headers: Record<str
 }
 
 /** Public origin for the owner's confirm link. Dev may fall back to the request origin. */
-function publicBaseUrl(req: Request): string | undefined {
+export function publicBaseUrl(req: Request): string | undefined {
   const configured = process.env.AGENT_PUBLIC_BASE_URL?.trim();
   if (configured) return configured;
   if (!isProduction()) return new URL(req.url).origin;
